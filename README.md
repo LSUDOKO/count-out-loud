@@ -2,6 +2,8 @@
 
 **A phone line for practicing CPR. You press a cushion and count out loud. The coach hears your rhythm in your voice and tells you when it is wrong.**
 
+**[Open the site](https://count-out-loud.adoranto737.workers.dev)**
+
 ![The practice screen while someone counts at 110 a minute](docs/practice.jpg)
 
 More than 350,000 people in the US have a cardiac arrest outside a hospital each year, and most are at home. [CPR given right away can double or triple the chance of living](https://cpr.heart.org/en/resources/cpr-facts-and-stats). But a [review of 34 studies](https://pubmed.ncbi.nlm.nih.gov/30928504/) found that CPR skills fade within three months of a class. It recommends feedback during practice and a refresher every three to six months.
@@ -26,9 +28,9 @@ Coach   One ten. That's it. Keep that.
 
 | | |
 |---|---|
-| **With no phone, account or microphone** | Open the practice page and choose **Hear an example**. A recorded voice counts too slowly and gets coached. |
+| **With no phone, account or microphone** | Open the [practice page](https://count-out-loud.adoranto737.workers.dev/practice) and choose **Hear an example**. A recorded voice counts too slowly and gets coached. |
 | **With a microphone** | Same page, **Practice on this page**. It runs the same ear and cues as the phone line. |
-| **On the phone** | Call the number on the page. Press `#` and the code on screen to watch your rate live. |
+| **On the phone** | Not connected yet. When it is, the site shows the number: call it. Press `#` and the code on screen to watch your rate live. |
 
 Phone keys: `1` start, `0` this is a real emergency, `9` forget me and cancel my calls.
 
