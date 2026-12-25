@@ -14,7 +14,7 @@ const PRAISE_GAP_MS = 14_000;
 const LEAD_AFTER = 2;
 const FIRST_HEARING_MS = 12_000;
 /** After hearing counting, this much without it means they stopped. */
-export const STOPPED_MS = 7_000;
+export const STOPPED_MS = 9_000;
 
 export type Cue =
   | { kind: "faster" | "slower" | "good"; rate: number }

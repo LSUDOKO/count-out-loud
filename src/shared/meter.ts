@@ -50,6 +50,18 @@ export function decodeMulaw(bytes: Uint8Array): Float32Array {
   return out;
 }
 
+export function encodeMulaw(x: Float32Array): Uint8Array {
+  const out = new Uint8Array(x.length);
+  for (let i = 0; i < x.length; i++) {
+    let s = Math.max(-32635, Math.min(32635, Math.round(x[i]! * 32768)));
+    const sign = s < 0 ? 0x80 : 0;
+    s = Math.abs(s) + 0x84;
+    const e = Math.max(0, 31 - Math.clz32(s) - 7);
+    out[i] = ~(sign | (e << 4) | ((s >> (e + 3)) & 0x0f)) & 0xff;
+  }
+  return out;
+}
+
 export class Meter {
   private energies: number[] = [];
   private recent: Reading[] = [];
