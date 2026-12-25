@@ -29,7 +29,7 @@ export type Summary = {
   seconds: number;
   /** Median rate, or null when no steady count was ever heard. */
   rate: number | null;
-  /** Share of heard readings inside 100 to 120, as a whole percent. */
+  /** Share of the round's time spent at 100 to 120, as a whole percent. */
   onTarget: number;
   firstRate: number | null;
   lastRate: number | null;
@@ -42,6 +42,20 @@ export type Summary = {
 export const inRange = (rate: number) => Math.round(rate) >= TARGET.low && Math.round(rate) <= TARGET.high;
 
 const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1]! : null);
+
+/**
+ * How long each reading stood. Few readings arrive while the coach is
+ * correcting someone, so counting readings would flatter a poor start.
+ */
+function held(samples: Sample[], endMs: number) {
+  return samples.map((s, i) => ({ rate: s.rate, ms: (samples[i + 1]?.atMs ?? Math.max(endMs, s.atMs)) - (i ? s.atMs : 0) }));
+}
+
+function typical(spans: { rate: number; ms: number }[], total: number) {
+  let sum = 0;
+  for (const s of [...spans].sort((a, b) => a.rate - b.rate)) if ((sum += s.ms) >= total / 2) return s.rate;
+  return null;
+}
 
 export class Round {
   readonly samples: Sample[] = [];
@@ -116,12 +130,14 @@ export class Round {
 
   summary(nowMs = 0): Summary {
     const rates = this.samples.map((s) => s.rate);
+    const spans = held(this.samples, this.endedAt ?? nowMs);
+    const total = spans.reduce((n, s) => n + s.ms, 0);
     const hit = this.samples.find((s) => inRange(s.rate));
     const round = (r: number | null | undefined) => (r == null ? null : Math.round(r));
     return {
       seconds: Math.round((this.endedAt ?? nowMs) / 1000),
-      rate: round(median(rates)),
-      onTarget: rates.length ? Math.round((100 * rates.filter(inRange).length) / rates.length) : 0,
+      rate: round(typical(spans, total)),
+      onTarget: total ? Math.round((100 * spans.reduce((n, s) => n + (inRange(s.rate) ? s.ms : 0), 0)) / total) : 0,
       firstRate: round(rates[0]),
       lastRate: round(median(rates.slice(-6))),
       secondsToTarget: hit ? Math.round(hit.atMs / 1000) : null,

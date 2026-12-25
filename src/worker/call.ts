@@ -1,11 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { DurableObject } from "cloudflare:workers";
-import { Round, type Summary } from "../shared/drill.ts";
+import { Cues } from "../shared/cues.ts";
+import type { Summary } from "../shared/drill.ts";
 import type { LiveEvent } from "../shared/events.ts";
-import { LINES } from "../shared/lines.ts";
-import { Meter, SAMPLE_RATE, decodeMulaw } from "../shared/meter.ts";
+import { decodeMulaw } from "../shared/meter.ts";
+import { Press } from "../shared/press.ts";
 import { type Actions, type Message, type Script, aboutCaller, reply, resultNote, scripted, verdict } from "./coach.ts";
-import { Cues, fromBase64, toBase64 } from "./cues.ts";
 import type { Memory } from "./person.ts";
 import { REAL_LINE, soundsReal } from "./safety.ts";
 
@@ -23,23 +23,10 @@ export type Begin = {
 
 type Phase = "talk" | "press" | "done";
 type State = Begin & { phase: Phase; startedAt: number; greeted: boolean; drops: number; offered: boolean; rounds: Omit<Summary, "samples">[]; pendingResult: Summary | null };
-type Drill = {
-  ws: WebSocket;
-  streamSid: string;
-  meter: Meter;
-  round: Round;
-  /** Samples of caller audio since the drill began. */
-  heard: number;
-  sinceRead: number;
-  levels: number[];
-  /** Set while the coach's voice is on the line and the caller cannot be measured. */
-  speaking: { mark: string; timer: ReturnType<typeof setTimeout> } | null;
-};
+type Drill = { ws: WebSocket; streamSid: string; press: Press };
 
 const MAX_CALL_MS = 10 * 60_000;
 const KEEP_MS = 60 * 60_000;
-const READ_EVERY = SAMPLE_RATE / 2;
-const LEVEL_EVERY = SAMPLE_RATE / 20;
 const QUIET_MS = 14_000;
 /** Rough speaking time, used only until Twilio reports that playback ended. */
 const speechMs = (text: string) => 600 + text.length * 65;
@@ -57,7 +44,6 @@ export class Call extends DurableObject<Env> {
   private leaving: { timer: ReturnType<typeof setTimeout>; run: () => void; notBefore: number } | null = null;
   private keys: string | null = null;
   private lastSaid = "";
-  private cues: Promise<Cues> | null = null;
 
   private get state() {
     return this.ctx.storage.kv.get<State>("state");
@@ -360,81 +346,30 @@ export class Call extends DurableObject<Env> {
   }
 
   private async beginDrill(ws: WebSocket, streamSid: string) {
-    const drill: Drill = { ws, streamSid, meter: new Meter(), round: new Round(), heard: 0, sinceRead: 0, levels: [], speaking: null };
-    this.drill = drill;
-    this.cues ??= Cues.load(this.env.ASSETS);
-    try {
-      this.play((await this.cues).clip("go"), LINES.go!, "go");
-    } catch (e) {
-      this.cues = null;
-      this.log("cues", e); // Still worth measuring in silence.
-    }
+    const press = new Press({
+      play: (audio, mark) => {
+        this.stream({ event: "media", media: { payload: toBase64(audio) } });
+        this.stream({ event: "mark", mark: { name: mark } });
+      },
+      clear: () => this.stream({ event: "clear" }),
+      show: (e) => this.show(e),
+      end: () => this.ctx.waitUntil(this.endDrill()),
+    });
+    this.drill = { ws, streamSid, press };
+    const cues = await loadCues(this.env.ASSETS).catch((e) => (this.log("cues", e), null));
+    if (this.drill?.press === press) press.start(cues);
   }
 
-  private onStream(m: { event: string; media?: { payload: string; track?: string }; mark?: { name: string }; dtmf?: { digit: string } }) {
-    const d = this.drill!;
-    if (m.event === "media" && m.media) this.hear(d, decodeMulaw(fromBase64(m.media.payload)));
-    else if (m.event === "mark" && m.mark?.name === d.speaking?.mark) this.doneSpeaking();
+  private onStream(m: { event: string; media?: { payload: string }; mark?: { name: string }; dtmf?: { digit: string } }) {
+    const { press } = this.drill!;
+    if (m.event === "media" && m.media) press.hear(decodeMulaw(fromBase64(m.media.payload)));
+    else if (m.event === "mark" && m.mark) press.played(m.mark.name);
     else if (m.event === "dtmf") {
       if (m.dtmf?.digit === "0") {
         this.patch({ phase: "done" });
-        void this.cues?.then((c) => this.play(c.clip("real"), LINES.real!, "end"));
-      } else this.act(d.round.finish(this.drillMs(d), "stopped"));
+        press.real();
+      } else press.stop();
     } else if (m.event === "stop") this.ctx.waitUntil(this.endDrill());
-  }
-
-  private drillMs = (d: Drill) => (d.heard * 1000) / SAMPLE_RATE;
-
-  private hear(d: Drill, audio: Float32Array) {
-    if (d.speaking?.mark === "go") return; // The clock starts after the instructions.
-    d.heard += audio.length;
-    d.levels.push(Math.min(1, 4 * Math.sqrt(audio.reduce((a, v) => a + v * v, 0) / audio.length)));
-    // While the coach talks, its own voice can echo back, so none of this is measured.
-    if (!d.speaking) d.meter.push(audio);
-    d.sinceRead += audio.length;
-    if (d.sinceRead < READ_EVERY) return;
-    d.sinceRead -= READ_EVERY;
-    const rate = d.speaking ? null : d.meter.steady().rate;
-    const levels = d.levels;
-    d.levels = [];
-    this.show({ type: "beat", atMs: Math.round(this.drillMs(d)), rate, levels: thin(levels, READ_EVERY / LEVEL_EVERY) });
-    if (d.speaking) return;
-    const cue = d.round.step(this.drillMs(d), rate);
-    if (cue) this.act(cue);
-  }
-
-  private act(cue: Parameters<Cues["render"]>[0]) {
-    void this.cues
-      ?.then((c) => {
-        const { audio, text } = c.render(cue);
-        this.play(audio, text, cue.kind === "finish" ? "end" : crypto.randomUUID());
-      })
-      .catch((e) => this.log("cues", e));
-  }
-
-  private play(audio: Uint8Array, text: string, mark: string) {
-    const d = this.drill;
-    if (!d) return;
-    if (d.speaking) {
-      clearTimeout(d.speaking.timer);
-      this.stream({ event: "clear" });
-    }
-    this.stream({ event: "media", media: { payload: toBase64(audio) } });
-    this.stream({ event: "mark", mark: { name: mark } });
-    // If Twilio never reports the end of playback, carry on anyway.
-    d.speaking = { mark, timer: setTimeout(() => this.doneSpeaking(), (audio.length * 1000) / SAMPLE_RATE + 2_000) };
-    this.show({ type: "line", who: "coach", text });
-  }
-
-  private doneSpeaking() {
-    const d = this.drill;
-    if (!d?.speaking) return;
-    clearTimeout(d.speaking.timer);
-    const { mark } = d.speaking;
-    d.speaking = null;
-    if (mark === "end") return void this.ctx.waitUntil(this.endDrill());
-    d.meter.reset();
-    d.round.spoke(this.drillMs(d));
   }
 
   /** Stores the result and hands the call back. Safe to reach twice. */
@@ -442,8 +377,8 @@ export class Call extends DurableObject<Env> {
     const d = this.drill;
     if (!d) return;
     this.drill = null;
-    if (d.speaking) clearTimeout(d.speaking.timer);
-    const summary = d.round.summary(this.drillMs(d));
+    d.press.close();
+    const summary = d.press.summary();
     const s = this.state!;
     if (summary.samples.length) await this.person.record(summary);
     const { samples: _, ...kept } = summary;
@@ -494,9 +429,12 @@ export class Call extends DurableObject<Env> {
   }
 }
 
-/** Loudest value in each of `n` equal slices. */
-function thin(v: number[], n: number) {
-  return Array.from({ length: n }, (_, i) =>
-    Number(Math.max(0, ...v.slice(Math.floor((i * v.length) / n), Math.floor(((i + 1) * v.length) / n))).toFixed(3)),
-  );
+const loadCues = (assets: Fetcher) => Cues.load((f) => assets.fetch(`https://assets.local/voice/${f}`));
+
+function toBase64(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
 }
+
+const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
