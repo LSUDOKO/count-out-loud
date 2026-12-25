@@ -5,8 +5,9 @@
 import { exports } from "cloudflare:workers";
 import { vi } from "vitest";
 import { encodeMulaw } from "../src/shared/meter.ts";
-import { toBase64 } from "../src/worker/cues.ts";
 import { signature } from "../src/worker/twilio.ts";
+
+const toBase64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 
 export const TOKEN = "test-auth-token";
 const ORIGIN = "https://line.test";

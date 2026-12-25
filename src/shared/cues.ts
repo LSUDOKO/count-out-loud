@@ -1,16 +1,17 @@
-import type { Cue } from "../shared/drill.ts";
-import { TARGET } from "../shared/drill.ts";
-import { LINES, MAX_SPOKEN, MIN_SPOKEN } from "../shared/lines.ts";
-import { SAMPLE_RATE, encodeMulaw } from "../shared/meter.ts";
+import type { Cue } from "./drill.ts";
+import { TARGET } from "./drill.ts";
+import { LINES, MAX_SPOKEN, MIN_SPOKEN } from "./lines.ts";
+import { SAMPLE_RATE, encodeMulaw } from "./meter.ts";
 
 /** The pressing-phase voice: clips rendered ahead of time, so a cue starts at once. */
 export class Cues {
   private constructor(private audio: Uint8Array, private index: Record<string, [number, number]>) {}
 
-  static async load(assets: Fetcher): Promise<Cues> {
+  /** `get` fetches a file from the voice folder. */
+  static async load(get: (file: string) => Promise<Response>): Promise<Cues> {
     const [audio, index] = await Promise.all(
       ["cues.ulaw", "cues.json"].map(async (f) => {
-        const res = await assets.fetch(`https://assets.local/voice/${f}`);
+        const res = await get(f);
         if (!res.ok) throw new Error(`missing ${f}`);
         return res;
       }),
@@ -54,11 +55,3 @@ function join(parts: Uint8Array[]) {
   }
   return out;
 }
-
-export function toBase64(b: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-export const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
