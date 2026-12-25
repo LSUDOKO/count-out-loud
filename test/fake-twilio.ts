@@ -94,7 +94,7 @@ export class FakeCall {
     });
     ws.send(JSON.stringify({ event: "connected", protocol: "Call" }));
     ws.send(JSON.stringify({ event: "start", streamSid: "MZ1", start: { streamSid: "MZ1", callSid: this.sid, tracks: ["inbound"], customParameters: {} } }));
-    await until(() => played.some((p) => p.mark === "go"));
+    await until(() => played.some((p) => p.mark.startsWith("go")));
     return {
       played, ws,
       closed: () => closed,

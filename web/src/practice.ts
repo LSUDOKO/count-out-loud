@@ -15,10 +15,10 @@ import { Speaker, loadCues } from "./voice.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const dial = new Dial(document.querySelector("[data-dial]")!);
-const pages = ["choose", "link", "live", "result"] as const;
+const pages = ["choose", "link", "live", "result", "real"] as const;
 let leave = () => {}; // Hangs up, or stops the on-page round.
 
-type State = "choose" | "link" | "call" | "talk" | "press" | "result";
+type State = (typeof pages)[number] | "call" | "talk" | "press";
 function go(state: State) {
   document.body.dataset.state = state;
   const page = state === "call" || state === "talk" || state === "press" ? "live" : state;
@@ -28,6 +28,7 @@ function go(state: State) {
 /** Everything the screen knows arrives as these events, from a phone call or from this page. */
 function show(e: LiveEvent) {
   if (e.type === "phase") {
+    if (e.phase === "real") return emergency();
     if (e.phase === "done") return finish();
     // The coach talks the result over while it stays on screen.
     if (e.phase === "talk" && !$("result").hidden) return;
@@ -36,7 +37,8 @@ function show(e: LiveEvent) {
   } else if (e.type === "beat") {
     if (e.rate !== null) dial.set(e.rate);
     quiet = e.rate === null ? quiet + 1 : 0;
-    if (quiet > 6) dial.set(null, "listening"); // Three seconds without a number.
+    // The meter needs about six seconds after each cue, so keep the last number until then.
+    if (quiet > 15) dial.set(null, "listening");
   } else if (e.type === "line") {
     const text = e.text.replaceAll("'", "’").replace(/(\w)-(?=\w)/g, "$1\u2011"); // Keep "eighty-four" on one line.
     if (e.who === "coach") $($("result").hidden ? "says" : "after").textContent = text;
@@ -60,7 +62,16 @@ function finish() {
   delete document.body.dataset.line;
   act.again = () => go("choose");
   dial.set(null, "");
-  if ($("result").hidden) go("choose");
+  if ($("result").hidden && $("real").hidden) go("choose");
+}
+
+/** Stays on screen after the practice has gone. */
+function emergency() {
+  leave();
+  leave = () => {};
+  delete document.body.dataset.line;
+  dial.set(null, "");
+  go("real");
 }
 
 function headline(s: Summary) {
@@ -123,12 +134,15 @@ async function onPage(open: (ctx: AudioContext) => Promise<Source>) {
       show: tell,
       end: () => {
         shut();
-        result(press.summary());
+        if ($("real").hidden) result(press.summary());
         leave();
       },
     });
     act.stop = () => press.stop();
-    act.real = () => press.real();
+    act.real = () => {
+      go("real"); // Shown while the coach says it.
+      press.real();
+    };
     tell({ type: "phase", phase: "press" });
     const stop = source.read((x) => press.hear(x), () => press.lost());
     shut = () => {

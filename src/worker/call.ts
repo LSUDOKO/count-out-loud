@@ -7,7 +7,7 @@ import { decodeMulaw } from "../shared/meter.ts";
 import { Press } from "../shared/press.ts";
 import { type Actions, type Message, type Script, aboutCaller, reply, resultNote, scripted, verdict } from "./coach.ts";
 import type { Memory } from "./person.ts";
-import { REAL_LINE, soundsReal } from "./safety.ts";
+import { ASK_LINE, REAL_LINE, soundsReal } from "./safety.ts";
 
 export type Begin = {
   callSid: string;
@@ -21,18 +21,19 @@ export type Begin = {
   refresher: boolean;
 };
 
-type Phase = "talk" | "press" | "done";
-type State = Begin & { phase: Phase; startedAt: number; greeted: boolean; drops: number; offered: boolean; rounds: Omit<Summary, "samples">[]; pendingResult: Summary | null };
+/** "real": an emergency. Whatever ends the current session, Twilio then speaks the warning and hangs up. */
+type Phase = "talk" | "press" | "done" | "real";
+type State = Begin & { phase: Phase; startedAt: number; greeted: boolean; askedIfReal: boolean; drops: number; offered: boolean; rounds: Omit<Summary, "samples">[]; pendingResult: Summary | null };
 type Drill = { ws: WebSocket; streamSid: string; press: Press };
 
 const MAX_CALL_MS = 10 * 60_000;
 const KEEP_MS = 60 * 60_000;
 const QUIET_MS = 14_000;
 /** Rough speaking time, used only until Twilio reports that playback ended. */
-const speechMs = (text: string) => 600 + text.length * 65;
+const speechMs = (text: string) => text.length * 65;
 
 const GREETING =
-  "This is Count Out Loud, a practice line for hands-only CPR. If this is a real emergency, hang up and call 911, or your local emergency number.";
+  "This is Count Out Loud, a practice line for hands-only CPR. If this is ever a real emergency, hang up and call 911, or your local emergency number.";
 
 /** One phone call. Talks over ConversationRelay, listens over a Media Stream. */
 export class Call extends DurableObject<Env> {
@@ -43,7 +44,9 @@ export class Call extends DurableObject<Env> {
   private nudges = 0;
   private leaving: { timer: ReturnType<typeof setTimeout>; run: () => void; notBefore: number } | null = null;
   private keys: string | null = null;
-  private lastSaid = "";
+  /** When everything sent so far should have been heard. */
+  private busyUntil = 0;
+  private answering: Promise<void> = Promise.resolve();
 
   private get state() {
     return this.ctx.storage.kv.get<State>("state");
@@ -62,7 +65,7 @@ export class Call extends DurableObject<Env> {
   // Called by the webhooks.
 
   async begin(info: Begin) {
-    this.ctx.storage.kv.put<State>("state", { ...info, phase: "talk", startedAt: Date.now(), greeted: false, drops: 0, offered: false, rounds: [], pendingResult: null });
+    this.ctx.storage.kv.put<State>("state", { ...info, phase: "talk", startedAt: Date.now(), greeted: false, askedIfReal: false, drops: 0, offered: false, rounds: [], pendingResult: null });
     await this.ctx.storage.setAlarm(Date.now() + MAX_CALL_MS);
     this.show({ type: "phase", phase: "talk" });
   }
@@ -71,6 +74,7 @@ export class Call extends DurableObject<Env> {
   next(failed: boolean): Phase | "sorry" {
     const s = this.state;
     if (!s) return "sorry";
+    if (s.phase === "real") return "real";
     if (failed && s.phase !== "done") {
       if (s.drops >= 2) return "sorry";
       this.patch({ drops: s.drops + 1 });
@@ -90,7 +94,7 @@ export class Call extends DurableObject<Env> {
 
   override async alarm() {
     const s = this.state;
-    if (s && s.phase !== "done") {
+    if (s && s.phase !== "done" && s.phase !== "real") {
       this.patch({ phase: "done" });
       if (this.drill) this.drill.ws.close(1000, "time");
       else this.leave("We've been on for ten minutes, so I'll let you go. Good work. Goodbye.");
@@ -134,12 +138,13 @@ export class Call extends DurableObject<Env> {
   private async onRelay(m: Record<string, unknown>) {
     switch (m.type) {
       case "setup":
-        return m.connectionType === "reconnect" ? this.listenForQuiet("") : this.open();
+        return this.open(m.connectionType === "reconnect");
       case "prompt":
         if (m.last === false || typeof m.voicePrompt !== "string" || !m.voicePrompt.trim()) return;
         return this.onSpeech(m.voicePrompt.trim());
       case "interrupt":
         this.turn?.abort();
+        this.busyUntil = 0;
         return;
       case "dtmf":
         return this.onKey(String(m.digit));
@@ -152,8 +157,11 @@ export class Call extends DurableObject<Env> {
   }
 
   /** The first words of each talking half: a greeting, or the result of a drill. */
-  private async open() {
+  private async open(again = false) {
     const s = this.state!;
+    // The socket dropped after we asked to end the session, so ask again.
+    if (s.phase !== "talk") return this.end();
+    if (again && s.greeted && !s.pendingResult) return this.listenForQuiet();
     if (s.pendingResult) {
       const summary = s.pendingResult;
       const previous = s.rounds.at(-2) ?? (await this.memory()).drills.at(-2);
@@ -171,7 +179,7 @@ export class Call extends DurableObject<Env> {
       ? "You asked me to ring for a refresher. Got a cushion and one minute?"
       : last
         ? "Got your cushion ready?"
-        : "Put me on speaker and grab a firm cushion. Have you done this before?";
+        : "Put me on speaker, put a firm cushion on the floor, and say ready. Or ask me anything first.";
     this.say(GREETING, false);
     this.say(` ${hello} ${ask}`);
     this.remember({ role: "user", content: "(The call connects.)" }, { role: "system", content: aboutCaller(m, this.canCallBack) }, { role: "assistant", content: `${GREETING} ${hello} ${ask}` });
@@ -179,15 +187,25 @@ export class Call extends DurableObject<Env> {
 
   private async onSpeech(text: string) {
     this.hush();
+    this.busyUntil = 0; // They have heard the coach out, or talked over it.
     this.nudges = 0;
     this.show({ type: "line", who: "caller", text });
-    if (soundsReal(text)) return this.emergency();
+    const real = soundsReal(text);
+    if (real === "yes") return this.emergency();
     if (this.state!.phase !== "talk" || this.leaving) return;
+    if (real === "maybe" && !this.state!.askedIfReal) {
+      this.turn?.abort();
+      this.patch({ askedIfReal: true });
+      this.remember({ role: "user", content: text }, { role: "assistant", content: ASK_LINE });
+      return this.say(ASK_LINE);
+    }
     return this.answer(text);
   }
 
   private async onKey(digit: string) {
+    if (digit === "0") return this.emergency(); // Never a code digit.
     this.hush();
+    this.busyUntil = 0; // A key press stops the coach talking.
     if (this.keys !== null) {
       this.keys += digit;
       if (this.keys.length < 4) return;
@@ -201,17 +219,22 @@ export class Call extends DurableObject<Env> {
       return this.say("Your screen is linked. Say ready when you are.");
     }
     if (digit === "#") this.keys = "";
-    else if (digit === "0") this.emergency();
     else if (digit === "1") this.startDrill();
     else if (digit === "9") {
       await this.person.forget();
-      this.say("Done. I've forgotten your drills and cancelled any calls.");
+      this.say("Done. I've forgotten your drills and canceled any calls.");
     }
   }
 
-  private async answer(text: string, note?: string, alreadySaid?: string) {
+  /** Replies to one thing the caller said. A newer one cuts off an older one, in order. */
+  private answer(text: string, note?: string, alreadySaid?: string) {
     this.turn?.abort();
     const turn = (this.turn = new AbortController());
+    const before = this.answering;
+    return (this.answering = before.then(() => this.takeTurn(turn, text, note, alreadySaid)).catch((e) => this.log("answer", e)));
+  }
+
+  private async takeTurn(turn: AbortController, text: string, note?: string, alreadySaid?: string) {
     const key = this.env.ANTHROPIC_API_KEY;
     if (key) {
       const history = this.history;
@@ -221,6 +244,7 @@ export class Call extends DurableObject<Env> {
       try {
         await reply(new Anthropic({ apiKey: key }), this.env.MODEL, history, this.actions, (t) => {
           said += t;
+          this.queue(t);
           this.send({ type: "text", token: t, last: false });
         }, turn.signal);
         if (said) this.spoke(said);
@@ -236,7 +260,7 @@ export class Call extends DurableObject<Env> {
       }
       return;
     }
-    this.fallBack(text, alreadySaid);
+    if (!turn.signal.aborted) this.fallBack(text, alreadySaid);
   }
 
   /** No model, or it failed: keep going on fixed lines. */
@@ -259,7 +283,7 @@ export class Call extends DurableObject<Env> {
       },
       cancel_refresher: async () => {
         await this.person.cancel();
-        return "Cancelled. No calls are booked.";
+        return "Canceled. No calls are booked.";
       },
       schedule_refresher: async (amount, unit) => {
         const { phone, host } = this.state!;
@@ -271,56 +295,67 @@ export class Call extends DurableObject<Env> {
   }
 
   private startDrill() {
-    if (this.state!.phase !== "talk") return;
-    this.hush();
-    this.patch({ phase: "press" });
-    this.show({ type: "phase", phase: "press" });
-    this.send({ type: "end", handoffData: '{"reason":"press"}' });
+    if (this.state!.phase !== "talk" || this.leaving) return;
+    this.finish("press");
   }
 
+  /** Ends the session now. /twilio/next then has Twilio say REAL_LINE and hang up. */
   private emergency() {
-    if (this.leaving) return;
+    if (this.state!.phase === "real") return;
     this.turn?.abort();
-    this.leave(REAL_LINE);
+    this.show({ type: "line", who: "coach", text: REAL_LINE });
+    this.finish("real");
+    this.drill?.ws.close(1000, "real");
+  }
+
+  /** Leaves the talking half for whatever `phase` needs. */
+  private finish(phase: Phase) {
+    this.hush();
+    if (this.leaving) clearTimeout(this.leaving.timer);
+    this.leaving = null;
+    this.patch({ phase });
+    this.show({ type: "phase", phase });
+    this.end();
+  }
+
+  private end() {
+    this.send({ type: "end", handoffData: JSON.stringify({ reason: this.state!.phase }) });
   }
 
   /** Says the last words, waits for them to be heard, then ends the call. */
   private leave(words: string) {
-    this.hush();
+    if (this.leaving) return;
     if (words) this.say(words, false);
-    const run = () => {
-      if (!this.leaving) return;
-      clearTimeout(this.leaving.timer);
-      this.leaving = null;
-      this.patch({ phase: "done" });
-      this.send({ type: "end", handoffData: '{"reason":"done"}' });
-      this.show({ type: "phase", phase: "done" });
-    };
-    const ms = speechMs(words || this.lastSaid);
-    // A late "stopped speaking" from the previous line must not cut this one off.
-    this.leaving = { run, timer: setTimeout(run, ms), notBefore: Date.now() + ms * 0.4 };
     this.hush();
+    const run = () => this.leaving && this.finish("done");
+    const ms = Math.max(0, this.busyUntil - Date.now()) + 600;
+    // A late "stopped speaking" from the previous line must not cut this one off.
+    this.leaving = { run, timer: setTimeout(run, ms), notBefore: Date.now() + ms * 0.6 };
   }
 
   private say(text: string, interruptible = true) {
+    this.queue(text);
     this.send({ type: "text", token: text, last: true, interruptible });
     this.spoke(text.trim(), false);
   }
 
-  private spoke(text: string, close = true) {
-    if (close) this.send({ type: "text", token: "", last: true });
-    this.lastSaid = text;
-    this.show({ type: "line", who: "coach", text });
-    this.listenForQuiet(text);
+  private queue(text: string) {
+    this.busyUntil = Math.max(this.busyUntil, Date.now()) + speechMs(text);
   }
 
-  private listenForQuiet(after: string) {
+  private spoke(text: string, close = true) {
+    if (close) this.send({ type: "text", token: "", last: true });
+    this.show({ type: "line", who: "coach", text });
+    this.listenForQuiet();
+  }
+
+  private listenForQuiet() {
     this.hush();
-    if (this.state!.phase !== "talk") return;
+    if (this.state!.phase !== "talk" || this.leaving) return;
     this.quiet = setTimeout(() => {
       if (++this.nudges > 2) return this.leave("I'll let you go. Call back any time. Goodbye.");
       this.say("Still there? Say ready, or press one, and we'll start.");
-    }, speechMs(after) + QUIET_MS);
+    }, Math.max(0, this.busyUntil - Date.now()) + QUIET_MS);
   }
 
   private hush() {
@@ -365,10 +400,8 @@ export class Call extends DurableObject<Env> {
     if (m.event === "media" && m.media) press.hear(decodeMulaw(fromBase64(m.media.payload)));
     else if (m.event === "mark" && m.mark) press.played(m.mark.name);
     else if (m.event === "dtmf") {
-      if (m.dtmf?.digit === "0") {
-        this.patch({ phase: "done" });
-        press.real();
-      } else press.stop();
+      if (m.dtmf?.digit === "0") this.emergency();
+      else press.stop();
     } else if (m.event === "stop") this.ctx.waitUntil(this.endDrill());
   }
 
@@ -379,12 +412,14 @@ export class Call extends DurableObject<Env> {
     this.drill = null;
     d.press.close();
     const summary = d.press.summary();
-    const s = this.state!;
-    if (summary.samples.length) await this.person.record(summary);
+    if (summary.samples.length) await this.person.record(summary).catch((e) => this.log("record", e));
+    const s = this.state!; // Read after waiting: the caller may have hung up meanwhile.
     const { samples: _, ...kept } = summary;
     this.patch({ offered: false, pendingResult: summary, rounds: [...s.rounds, kept], ...(s.phase === "press" ? { phase: "talk" as const } : {}) });
-    this.show({ type: "result", summary });
-    this.show({ type: "phase", phase: this.state!.phase });
+    if (s.phase === "press") {
+      this.show({ type: "result", summary });
+      this.show({ type: "phase", phase: "talk" });
+    }
     // Closing this socket is what makes Twilio ask us what comes next.
     d.ws.close(1000, "drill over");
   }

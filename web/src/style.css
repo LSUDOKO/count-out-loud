@@ -48,7 +48,7 @@ p { margin: 0; text-wrap: pretty; }
 a { color: inherit; text-decoration-color: var(--red); text-decoration-thickness: 1.5px; text-underline-offset: 0.2em; }
 a:hover { color: var(--red); }
 :focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 8px; }
-.wrap { width: min(100% - 2.5rem, 78rem); margin-inline: auto; }
+.wrap { width: min(100% - clamp(2.5rem, 9vw, 8rem), 78rem); margin-inline: auto; }
 .lead { font-size: 1.1875rem; line-height: 1.55; color: var(--soft); max-width: 34em; }
 .note { font-size: 0.9375rem; color: var(--soft); max-width: 60ch; }
 .skip { position: absolute; left: 1rem; top: -5rem; background: var(--ink); color: var(--pale); padding: 0.75rem 1.25rem; border-radius: 99px; z-index: 3; }

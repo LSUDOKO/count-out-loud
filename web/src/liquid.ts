@@ -96,7 +96,9 @@ export class Liquid {
     this.paint();
     night.addEventListener("change", () => this.paint());
     still.addEventListener("change", () => this.wake());
-    new ResizeObserver(() => this.wake()).observe(canvas);
+    const sizes = new ResizeObserver(() => this.wake());
+    sizes.observe(canvas);
+    sizes.observe(lens);
     new IntersectionObserver(([e]) => {
       this.seen = e!.isIntersecting;
       this.wake();
@@ -151,6 +153,9 @@ export class Liquid {
     if (this.canvas.width !== w || this.canvas.height !== h) [this.canvas.width, this.canvas.height] = [w, h];
     gl.viewport(0, 0, w, h);
     const l = this.lens.getBoundingClientRect();
+    // With the dial hidden there is no lens to draw around.
+    this.canvas.style.visibility = l.width ? "" : "hidden";
+    if (!l.width) return;
     const now = performance.now();
     this.heat += (this.warmth - this.heat) * (still.matches ? 1 : 0.04);
     gl.uniform2f(this.at.res!, w, h);
