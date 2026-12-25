@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Count Out Loud: a phone line for practicing CPR</title>
+    <meta name="description" content="Press a cushion and count out loud. The coach on the phone hears your rhythm and gets you to 100 to 120 a minute." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#e6eef1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1a1f" media="(prefers-color-scheme: dark)" />
+    <meta property="og:title" content="Count Out Loud" />
+    <meta property="og:description" content="A phone line that hears you count and coaches your CPR rhythm." />
+    <meta property="og:image" content="/og.png" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/home.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top wrap">
+      <a class="brand" href="/">Count Out Loud</a>
+      <nav aria-label="Main">
+        <a href="#call">The call</a>
+        <a href="#accuracy">Accuracy</a>
+        <a href="https://github.com/LSUDOKO/count-out-loud">Code</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" data-dial>
+        <canvas aria-hidden="true"></canvas>
+        <div class="wrap split">
+          <div class="pitch">
+            <h1>Practice CPR out&nbsp;loud.</h1>
+            <p class="lead">Press a cushion and count. The coach on the phone hears your rhythm and tells you when you drift.</p>
+            <p class="actions">
+              <a class="button" href="/practice">Start practicing</a>
+              <a class="button glass" href="/practice?example">Hear an example</a>
+            </p>
+          </div>
+          <div class="dial"></div>
+        </div>
+      </section>
+
+      <section class="why wrap">
+        <h2 class="statement">
+          More than 350,000 hearts stop outside a hospital in the US each year. Most stop at home. Fewer than half of those people get CPR before help arrives.
+        </h2>
+        <div class="columns">
+          <p>
+            CPR given right away
+            <a href="https://cpr.heart.org/en/resources/cpr-facts-and-stats">can double or triple the chance of living</a>. At home, the only person there to give it may be you.
+          </p>
+          <p>
+            A review of 34 studies found CPR skills
+            <a href="https://pubmed.ncbi.nlm.nih.gov/30928504/">fade within three months</a>. It recommends feedback while you practice and a refresher every three to six months. This line does both.
+          </p>
+        </div>
+      </section>
+
+      <figure class="need wrap">
+        <img src="./src/cushion.webp" width="1280" height="720" alt="A firm cushion on a wooden floor with a phone beside it." loading="lazy" />
+        <figcaption>
+          <h2>One cushion, one phone, one minute.</h2>
+          <p>No app and no manikin. It works from any phone that can make a call, on speaker, on the floor next to you.</p>
+        </figcaption>
+      </figure>
+
+      <section id="call" class="call">
+        <div class="wrap split">
+          <div class="trace">
+            <h2>What a minute sounds like</h2>
+            <div id="trace"></div>
+            <p class="note">A recorded voice counting, coached by the same code that answers the phone.</p>
+          </div>
+          <ol class="moments">
+            <li>
+              <h3>It gets you ready.</h3>
+              <p>You talk normally. Ask if a pillow will do, or say you have never done this. It answers, then waits until you say you are ready.</p>
+              <button class="hear" data-clip="go">Hands on the cushion, arms straight.</button>
+            </li>
+            <li>
+              <h3>You press. It gives you a number.</h3>
+              <p>Not “good job”. It says how fast you are and which way to go, then stays quiet so you can fix it.</p>
+              <button class="hear" data-clip="n84">You’re at eighty-four. Faster.</button>
+            </li>
+            <li>
+              <h3>If telling you fails, it leads.</h3>
+              <p>After a few misses it stops correcting and plays the beat for you to follow at 110 a minute.</p>
+              <button class="hear" data-clip="lead">Press with me.</button>
+            </li>
+            <li>
+              <h3>It remembers, and rings you back.</h3>
+              <p>You hear your real numbers and how they compare with last time. Say yes, and it calls in three months for another minute.</p>
+              <button class="hear" data-clip="n110">One ten. That’s it. Keep that.</button>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="ears wrap">
+        <h2>One call, two ways of listening</h2>
+        <p class="lead">Speech recognition writes down words and throws away when you said them. Rhythm is all timing. So the call changes how it listens halfway through.</p>
+        <div class="band">
+          <div>
+            <h3>Talking</h3>
+            <p class="product">Twilio ConversationRelay</p>
+            <p>Turns speech into text and back. Claude answers questions and decides when you are ready.</p>
+          </div>
+          <div class="hot">
+            <h3>Pressing</h3>
+            <p class="product">Twilio Media Streams</p>
+            <p>Raw phone audio, 8,000 samples a second. A rhythm meter finds the beat twice a second. No language model is involved.</p>
+          </div>
+          <div>
+            <h3>Talking again</h3>
+            <p class="product">Twilio ConversationRelay</p>
+            <p>The same call goes back to conversation. The numbers come from the meter, never from the model.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="accuracy" class="accuracy wrap">
+        <div>
+          <h2>Tested on voices it had never heard</h2>
+          <p>
+            30 people it was not tuned on, counting “one, two, three, four” at tempos from 70 to 160 a minute through a phone line’s sound quality. Each score is the share of 357 tries it got within 5 a minute.
+          </p>
+        </div>
+        <div id="scores"></div>
+        <p class="note">
+          These are real voices placed at a known tempo by computer, not recordings of people doing CPR. Counting faster than about 140 can be read at half speed.
+          <a href="https://github.com/LSUDOKO/count-out-loud/blob/main/docs/accuracy.md">Full results and misses</a>
+        </p>
+      </section>
+
+      <section class="limits wrap">
+        <h2>What it can’t tell you</h2>
+        <div class="columns">
+          <p><strong>How deep you press, or where your hands are.</strong> It only hears the count. A class with a manikin teaches the rest, and this does not replace one or certify you.</p>
+          <p><strong>Never practice on a person.</strong> Pressing on a beating heart can injure someone. Use a cushion.</p>
+          <p><strong>It is not an emergency line.</strong> If someone has collapsed, call 911 or your local number. If you say it is real, the coach stops and tells you to do that.</p>
+        </div>
+      </section>
+
+      <section class="last wrap">
+        <h2>Give it one minute.</h2>
+        <p class="actions"><a class="button" href="/practice">Start practicing</a></p>
+        <p class="phone" hidden>or call <a></a></p>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>Built for the Twilio Voice AI Hackathon. Open source under the MIT license.</p>
+      <p>Counting voice from <a href="https://github.com/soerenab/AudioMNIST">AudioMNIST</a>. The cushion photo is AI-generated.</p>
+    </footer>
+  </body>
+</html>

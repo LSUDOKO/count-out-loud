@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Practice: Count Out Loud</title>
+    <meta name="description" content="One minute of CPR practice, coached by voice." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#e6eef1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1a1f" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/practice.ts"></script>
+  </head>
+  <body class="room" data-state="choose">
+    <header class="top wrap">
+      <a class="brand" href="/">Count Out Loud</a>
+      <p class="real">Real emergency? Stop and call 911 or your local number.</p>
+    </header>
+    <main class="hero" data-dial>
+      <canvas aria-hidden="true"></canvas>
+      <div class="wrap split">
+        <div class="side">
+          <section id="choose">
+            <h1>Put a firm cushion on the floor.</h1>
+            <p class="lead">Kneel over it and put your phone or laptop close by. Never practice on a person.</p>
+            <div class="ways">
+              <button id="browser" hidden><strong>Call from this browser</strong><span>The full coach, through your microphone.</span></button>
+              <button id="phone" hidden><strong>Call from your phone</strong><span>Dial, then link this screen to watch your rate.</span></button>
+              <button id="here"><strong>Practice on this page</strong><span>The same ear and the same cues, without the conversation.</span></button>
+              <button id="example"><strong>Hear an example</strong><span>No microphone. A recorded voice does the counting.</span></button>
+            </div>
+            <p id="offline" class="note" hidden>The phone line is not connected right now, so only on-page practice is available.</p>
+            <p id="trouble" class="trouble" role="alert"></p>
+          </section>
+
+          <section id="link" hidden>
+            <h1>Call <a id="number"></a></h1>
+            <p class="lead">When the coach answers, press <kbd>#</kbd> and then this code. Your rate will show up here.</p>
+            <p id="code" aria-live="polite"></p>
+            <p class="note">The code works once, for ten minutes.</p>
+            <button class="button glass" data-act="back">Back</button>
+          </section>
+
+          <section id="live" hidden>
+            <h1 id="says" aria-live="polite"></h1>
+            <p id="heard" class="lead"></p>
+            <div class="actions">
+              <button class="button" data-act="ready">I’m ready</button>
+              <button class="button glass" data-act="stop">Stop</button>
+              <button class="button glass" data-act="real">Real emergency</button>
+            </div>
+          </section>
+
+          <section id="result" hidden>
+            <h1 tabindex="-1"></h1>
+            <dl></dl>
+            <div id="chart"></div>
+            <p class="note">This is your counting rhythm. It can’t show depth or hand position.</p>
+            <p id="after" class="lead" aria-live="polite"></p>
+            <div class="actions">
+              <button class="button" data-act="again">Go again</button>
+              <button class="button glass" data-act="hangup">Hang up</button>
+            </div>
+          </section>
+        </div>
+        <div class="dial"></div>
+      </div>
+    </main>
+  </body>
+</html>
