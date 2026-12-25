@@ -29,7 +29,8 @@ export class Desk extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     sql.exec("DELETE FROM codes WHERE expires < ? OR watch = ?", Date.now(), watch);
     for (let i = 0; i < 50; i++) {
-      const code = String(crypto.getRandomValues(new Uint32Array(1))[0]! % 10_000).padStart(4, "0");
+      // No zeros: that key always means a real emergency.
+      const code = [...crypto.getRandomValues(new Uint8Array(4))].map((n) => 1 + (n % 9)).join("");
       const taken = sql.exec("SELECT 1 FROM codes WHERE code = ?", code).toArray().length;
       if (taken) continue;
       sql.exec("INSERT INTO codes VALUES (?, ?, ?)", code, watch, Date.now() + CODE_LIFE_MS);
