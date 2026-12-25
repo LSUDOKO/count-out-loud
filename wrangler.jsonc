@@ -14,10 +14,11 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "CALL", "class_name": "Call" },
       { "name": "PERSON", "class_name": "Person" },
       { "name": "WATCH", "class_name": "Watch" },
       { "name": "DESK", "class_name": "Desk" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Person", "Watch", "Desk"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Call", "Person", "Watch", "Desk"] }]
 }
