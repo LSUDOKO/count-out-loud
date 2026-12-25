@@ -1,6 +1,6 @@
 /** usage: bun eval/rate.ts <AudioMNIST-dir> [dev|test] [condition] */
-import { Meter, decodeMulaw } from "../src/shared/meter.ts";
-import { count, encodeMulaw, loadWord, speakers } from "./synth.ts";
+import { Meter, decodeMulaw, encodeMulaw } from "../src/shared/meter.ts";
+import { count, loadWord, speakers } from "./synth.ts";
 
 const [dir, split = "dev", only] = process.argv.slice(2);
 /** The obvious approach, for comparison: count loud moments and divide by time. */
