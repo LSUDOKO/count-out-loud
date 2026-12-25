@@ -54,7 +54,8 @@ export const talk = (host: string, callSid: string, voice: string) =>
     ignoreBackchannel: "true",
     echoPromptFiltering: "true",
     dtmfDetection: "true",
-    reportInputDuringAgentSpeech: "dtmf",
+    // Without speech here, "this is real" said over the greeting would never reach us.
+    reportInputDuringAgentSpeech: "any",
     events: "speaker-events",
     applicationReconnect: "true",
   })} /></Connect>`;

@@ -82,7 +82,8 @@ describe("when it might be real", () => {
   it("ends the practice at once and has Twilio say to call for help", async () => {
     const c = await new FakeCall().dial();
     const talk = await c.relay();
-    talk.hear("Wait, this isn't a drill. My dad just collapsed."); // Even during the greeting.
+    await until(() => talk.said().includes("Count Out Loud"));
+    talk.hearOver("Wait, this isn't a drill. My dad just collapsed."); // During the greeting.
     await talk.ended();
     expect(await c.next({ SessionStatus: "ended" })).toMatch(WARNING);
   });
@@ -104,7 +105,7 @@ describe("when it might be real", () => {
     const talk = await bye.relay();
     talk.hear("Goodbye.");
     await until(() => talk.said().includes("Goodbye."));
-    talk.hear("Wait, this is real");
+    talk.hearOver("Wait, this is real");
     await talk.ended();
     expect(await bye.next({ SessionStatus: "ended" })).toMatch(WARNING);
 
@@ -113,6 +114,34 @@ describe("when it might be real", () => {
     for (const k of "#10") keys.key(k);
     await keys.ended();
     expect(await code.next({ SessionStatus: "ended" })).toMatch(WARNING);
+  });
+
+  it.each(["Yes", "Yes, he's not breathing", "She collapsed"])("takes %j as real after asking", async (reply) => {
+    const c = await new FakeCall().dial();
+    const talk = await c.relay();
+    await until(() => talk.said().includes("anything first."));
+    talk.hear("My dad collapsed");
+    await until(() => talk.said().includes("If that is happening right now"));
+    talk.hear(reply);
+    await talk.ended();
+    expect(await c.next({ SessionStatus: "ended" })).toMatch(WARNING);
+  });
+
+  it.each(["Ready", "Yes, I'm ready"])("goes on with the drill when the answer is %j", async (reply) => {
+    const c = await new FakeCall().dial();
+    const talk = await c.relay();
+    await until(() => talk.said().includes("anything first."));
+    talk.hear("My dad collapsed");
+    await until(() => talk.said().includes("If that is happening right now"));
+    talk.hear(reply);
+    await talk.ended();
+    expect(await c.next({ SessionStatus: "ended" })).toContain("<Stream");
+  });
+
+  it("tells callers about zero before they start pressing", async () => {
+    const talk = await (await new FakeCall().dial()).relay();
+    await until(() => talk.said().includes("anything first."));
+    expect(talk.said()).toMatch(/press zero/i);
   });
 
   it("asks once when it cannot tell, and does not start or stop anything", async () => {

@@ -101,6 +101,15 @@ describe("with the language model", () => {
     expect(await c.next()).toContain("<Stream");
   });
 
+  it("keeps the warning even if the model also says goodbye", async () => {
+    answers = [() => claude([{ tool: "real_emergency" }, { tool: "end_call" }])];
+    const { c, talk } = await dial();
+    talk.hear("Something is wrong with grandpa");
+    await talk.ended();
+    await new Promise((r) => setTimeout(r, 900)); // Longer than a goodbye with nothing left to say.
+    expect(await c.next({ SessionStatus: "ended" })).toContain("Stop the practice");
+  });
+
   it("never sends a real emergency to the model", async () => {
     const { talk } = await dial();
     talk.hear("This is real, she just collapsed");

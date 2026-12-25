@@ -16,9 +16,15 @@ it.each([
   "Is this real? She just stopped breathing.",
   "is this real he just collapsed",
   "She's not breathing, help me",
+  "He just collapsed a minute ago",
+  "He collapsed two minutes ago",
+  "This is real, I don't know if he's breathing",
+  "This isn't pretend",
+  "How do I do this, it's not a drill",
+  "This is real, he had a heart attack last year and now he's on the floor",
 ])("believes %j", (s) => expect(soundsReal(s)).toBe("yes"));
 
-it.each(["My dad collapsed", "She stopped breathing", "He's not breathing, what do I do first?", "She won't wake up"])("asks about %j", (s) =>
+it.each(["My dad collapsed", "She stopped breathing", "He's not breathing, what do I do first?", "She won't wake up", "He collapsed an hour ago", "I don't know if this is real", "Let's pretend this is real"])("asks about %j", (s) =>
   expect(soundsReal(s)).toBe("maybe"),
 );
 
@@ -32,5 +38,12 @@ it.each([
   "My husband had a heart attack last year.",
   "My dad collapsed two years ago and I didn't know what to do.",
   "I'm ready.",
+  "It's real soft, is that okay?",
+  "Let's pretend he just collapsed",
+  "He collapsed a few days ago",
+  // The coach's own words, picked up by a phone on speaker.
+  "call 911, or your local emergency number",
+  "If this is ever a real emergency, hang up and call 911",
+  "If that is happening right now, hang up and call 911. If this is practice, say ready.",
   "It's a pillow, is that firm enough?",
 ])("carries on after %j", (s) => expect(soundsReal(s)).toBe("no"));

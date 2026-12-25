@@ -65,10 +65,22 @@ export class FakeCall {
     ws.addEventListener("message", (e) => void got.push(JSON.parse(String(e.data))));
     const send = (m: Msg) => ws.send(JSON.stringify(m));
     send({ type: "setup", sessionId: "VX1", callSid: this.sid, from: this.from, connectionType });
+    /** Whether Twilio passes on `kind` of input while the coach is speaking. */
+    const passes = (attr: string, kind: "speech" | "dtmf") => [kind, "any"].includes(new RegExp(`${attr}="(\\w+)"`).exec(this.xml)?.[1] ?? "none");
     return {
       ws, got, send,
       said: () => got.filter((m) => m.type === "text").map((m) => m.token).join(""),
-      hear: (voicePrompt: string) => send({ type: "prompt", voicePrompt, lang: "en-US", last: true }),
+      /** The caller lets the coach finish, then speaks. */
+      hear: (voicePrompt: string) => {
+        send({ type: "info", name: "agentSpeaking", value: "off" });
+        send({ type: "prompt", voicePrompt, lang: "en-US", last: true });
+      },
+      /** The caller speaks while the coach is speaking. Twilio only passes it on if the TwiML asks for it. */
+      hearOver: (voicePrompt: string) => {
+        if (!passes("reportInputDuringAgentSpeech", "speech")) return;
+        if (got.findLast((m) => m.type === "text")?.interruptible !== false && passes("interruptible", "speech")) send({ type: "interrupt", utteranceUntilInterrupt: "", durationUntilInterruptMs: 1 });
+        send({ type: "prompt", voicePrompt, lang: "en-US", last: true });
+      },
       key: (digit: string) => send({ type: "dtmf", digit }),
       ended: () => until(() => got.find((m) => m.type === "end")),
     };
