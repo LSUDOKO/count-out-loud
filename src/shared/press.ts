@@ -17,6 +17,9 @@ export type Out = {
   end(): void;
 };
 
+/** "end" lines are the last thing said. */
+type Kind = "go" | "cue" | "end";
+
 /**
  * One round of pressing: audio in, spoken cues out. The phone line and the
  * practice page both run this, so what you hear on the page is the real coach.
@@ -27,7 +30,8 @@ export class Press {
   private heard = 0;
   private sinceRead = 0;
   private levels: number[] = [];
-  private speaking: { mark: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  private speaking: { kind: Kind; mark: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  private marks = 0;
 
   private started = false;
   private cues: Cues | null = null;
@@ -46,7 +50,7 @@ export class Press {
   }
 
   hear(audio: Float32Array) {
-    if (!this.started || this.speaking?.mark === "go") return; // The clock starts after the instructions.
+    if (!this.started || this.speaking?.kind === "go") return; // The clock starts after the instructions.
     this.heard += audio.length;
     this.levels.push(Math.min(1, 4 * Math.sqrt(audio.reduce((a, v) => a + v * v, 0) / audio.length)));
     // While the coach talks, its own voice can echo back, so none of this is measured.
@@ -69,6 +73,7 @@ export class Press {
 
   /** The caller asked to stop. */
   stop() {
+    if (this.speaking?.kind === "end") return; // Already stopping.
     this.act(this.round.finish(this.now, "stopped"));
   }
 
@@ -80,10 +85,12 @@ export class Press {
 
   /** The other side says this piece of speech has finished playing. */
   played(mark: string) {
+    // Clearing playback also reports the cleared line, which must not count.
     if (this.speaking?.mark !== mark) return;
-    clearTimeout(this.speaking.timer);
+    const { kind, timer } = this.speaking;
+    clearTimeout(timer);
     this.speaking = null;
-    if (mark === "end") return this.out.end();
+    if (kind === "end") return this.out.end();
     this.meter.reset();
     this.round.spoke(this.now);
   }
@@ -99,25 +106,26 @@ export class Press {
   }
 
   private act(cue: Cue) {
-    const mark = cue.kind === "finish" ? "end" : crypto.randomUUID();
-    if (!this.cues) return mark === "end" ? this.out.end() : undefined;
+    const kind = cue.kind === "finish" ? "end" : "cue";
+    if (!this.cues) return kind === "end" ? this.out.end() : undefined;
     const { audio, text } = this.cues.render(cue);
-    this.say(audio, text, mark);
+    this.say(audio, text, kind);
   }
 
-  private line(name: string, mark: string) {
-    if (this.cues) this.say(this.cues.clip(name), LINES[name]!, mark);
-    else if (mark === "end") this.out.end();
+  private line(name: string, kind: Kind) {
+    if (this.cues) this.say(this.cues.clip(name), LINES[name]!, kind);
+    else if (kind === "end") this.out.end();
   }
 
-  private say(audio: Uint8Array, text: string, mark: string) {
-    if (this.speaking) {
-      clearTimeout(this.speaking.timer);
+  private say(audio: Uint8Array, text: string, kind: Kind) {
+    const mark = `${kind}-${++this.marks}`;
+    const was = this.speaking;
+    // If the end of playback is never reported, carry on anyway.
+    this.speaking = { kind, mark, timer: setTimeout(() => this.played(mark), (audio.length * 1000) / SAMPLE_RATE + 2_000) };
+    if (was) {
+      clearTimeout(was.timer);
       this.out.clear();
     }
-    // If the end of playback is never reported, carry on anyway.
-    const timer = setTimeout(() => this.played(mark), (audio.length * 1000) / SAMPLE_RATE + 2_000);
-    this.speaking = { mark, timer };
     this.out.show({ type: "line", who: "coach", text });
     this.out.play(audio, mark);
   }

@@ -43,7 +43,7 @@ async function dial(from?: string) {
     self.env = { ...self.env, ANTHROPIC_API_KEY: "test" };
   });
   const talk = await c.relay();
-  await until(() => talk.said().includes("before?") || talk.said().includes("cushion ready?"));
+  await until(() => talk.said().includes("anything first.") || talk.said().includes("cushion ready?"));
   return { c, talk };
 }
 
@@ -104,9 +104,19 @@ describe("with the language model", () => {
   it("never sends a real emergency to the model", async () => {
     const { talk } = await dial();
     talk.hear("This is real, she just collapsed");
-    await until(() => talk.said().includes("call 911"));
+    await talk.ended();
     await new Promise((r) => setTimeout(r, 50));
     expect(asked).toHaveLength(0);
+  });
+
+  it("answers two quick questions in order, losing neither", async () => {
+    answers = [() => claude([{ text: "First." }]), () => claude([{ text: "Second." }])];
+    const { talk } = await dial();
+    talk.hear("Question one?");
+    talk.hear("Question two?");
+    await until(() => asked.length > 0 && talk.said().match(/First\.|Second\./));
+    await until(() => JSON.stringify(asked.at(-1)!.messages).includes("Question two?"));
+    expect(JSON.stringify(asked.at(-1)!.messages)).toContain("Question one?");
   });
 
   it("keeps the conversation valid after being cut off", async () => {
@@ -134,9 +144,11 @@ it("reports only measured numbers", () => {
 });
 
 it("understands ready, goodbye and neither without a model", () => {
-  expect(scripted("yep, go", false).do).toBe("start");
+  expect(scripted("yep, go ahead", false).do).toBe("start");
   expect(scripted("no thanks, goodbye", true).do).toBe("end");
-  expect(scripted("hang on", false).do).toBeUndefined();
+  expect(scripted("No.", true).do).toBe("end");
+  // A first-time caller saying no, or "I've done this before", is not leaving.
+  for (const t of ["No.", "I've done this before", "I'm not ready yet", "hang on"]) expect(scripted(t, false).do).toBeUndefined();
 });
 
 it("describes when the last drill was", () => {

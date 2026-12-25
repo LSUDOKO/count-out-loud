@@ -1,3 +1,4 @@
+import { REAL_LINE } from "./safety.ts";
 import { hangup, browserToken, fromTwilio, listen, say, talk, twiml } from "./twilio.ts";
 
 export { Call } from "./call.ts";
@@ -55,8 +56,13 @@ async function twilio(request: Request, env: Env, url: URL): Promise<Response> {
       // On a call we placed, the person is at the other end.
       const caller = (refresher ? p.To : p.From) ?? "";
       const phone = /^\+[1-9]\d{6,14}$/.test(caller) ? caller : null;
-      const person = await personKey(caller, auth);
-      if (!(await desk.claim("calls", CALLS_A_DAY, 24 * HOUR)) || !(await desk.claim(`from:${person}`, 20, HOUR)))
+      // Withheld numbers all look alike, so those callers are only known for this call.
+      const person = await personKey(phone ?? (/^client:web_[0-9a-f]{32}$/.test(caller) ? caller : sid), auth);
+      const free =
+        (await desk.claim(`from:${person}`, 20, HOUR)) &&
+        (await desk.claim(`day:${person}`, 40, 24 * HOUR)) &&
+        (await desk.claim("calls", CALLS_A_DAY, 24 * HOUR));
+      if (!free)
         return twiml(say("The practice line is very busy today. Please try again tomorrow. If this is a real emergency, call 911 or your local emergency number.") + hangup);
       const watch = p.watch && UUID.test(p.watch) ? p.watch : null;
       await call.begin({ callSid: sid, person, phone, host: url.host, watch, refresher });
@@ -69,6 +75,7 @@ async function twilio(request: Request, env: Env, url: URL): Promise<Response> {
       }
       const next = await call.next(p.SessionStatus === "failed");
       if (next === "talk") return twiml(talk(url.host, sid, env.VOICE));
+      if (next === "real") return twiml(say(REAL_LINE) + say(REAL_LINE) + hangup);
       if (next === "press") return twiml(listen(url.host, sid));
       return twiml(next === "sorry" ? say(SORRY) + hangup : hangup);
     }

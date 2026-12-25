@@ -80,7 +80,10 @@ test.concurrent("a real emergency stops the practice", async () => {
   await page.click("#example");
   await state(page, "press");
   await page.click('[data-act="real"]');
-  await page.waitForFunction(() => document.getElementById("says")!.textContent!.includes("call 911"));
+  await state(page, "real");
+  assert.match(await page.innerText("#real h1"), /Call 911 now/);
+  await page.waitForTimeout(16_000); // The spoken warning ends, and the advice must stay.
+  assert.equal(await page.isVisible("#real"), true);
 });
 test.concurrent("without a microphone it says what to do", async () => {
   const { page } = await open("/practice.html");

@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LiveEvent } from "../src/shared/events.ts";
 import { counting } from "./voice.ts";
@@ -27,7 +27,7 @@ describe("a whole call, with no language model", () => {
   it("greets, drills, coaches a slow caller, reports, and says goodbye", async () => {
     const c = await new FakeCall().dial();
     const talk = await c.relay();
-    await until(() => talk.said().includes("Have you done this before?"));
+    await until(() => talk.said().includes("anything first."));
     expect(talk.said()).toMatch(/^This is Count Out Loud, a practice line.*real emergency, hang up/);
     expect(talk.got.find((m) => m.type === "text")!.interruptible).toBe(false);
 
@@ -77,25 +77,50 @@ describe("a whole call, with no language model", () => {
 });
 
 describe("when it might be real", () => {
-  it("drops the practice and sends the caller to emergency services", async () => {
-    const talk = await (await new FakeCall().dial()).relay();
-    await until(() => talk.said().includes("before?"));
-    talk.hear("Wait, this isn't a drill. My dad just collapsed.");
-    await until(() => talk.said().includes("Hang up now and call 911"));
-    const line = talk.got.findLast((m) => m.token?.includes("Hang up now"))!;
-    expect(line.interruptible).toBe(false);
+  const WARNING = /<Say[^>]*>Stop the practice. Hang up now and call 911.*<Hangup\/>/s;
+
+  it("ends the practice at once and has Twilio say to call for help", async () => {
+    const c = await new FakeCall().dial();
+    const talk = await c.relay();
+    talk.hear("Wait, this isn't a drill. My dad just collapsed."); // Even during the greeting.
+    await talk.ended();
+    expect(await c.next({ SessionStatus: "ended" })).toMatch(WARNING);
   });
 
-  it("does the same for zero, talking or pressing", async () => {
+  it("does the same for zero while pressing, however often it is pressed", async () => {
     const c = await new FakeCall().dial();
     const talk = await c.relay();
     talk.key("1");
     await talk.ended();
     await c.next();
     const press = await c.stream();
-    press.key("0");
+    for (const k of ["5", "0", "0", "5"]) press.key(k);
     await until(press.closed);
-    expect(await c.next()).toContain("<Hangup/>");
+    expect(await c.next()).toMatch(WARNING);
+  });
+
+  it("hears it during a goodbye, and inside a screen code", async () => {
+    const bye = await new FakeCall().dial();
+    const talk = await bye.relay();
+    talk.hear("Goodbye.");
+    await until(() => talk.said().includes("Goodbye."));
+    talk.hear("Wait, this is real");
+    await talk.ended();
+    expect(await bye.next({ SessionStatus: "ended" })).toMatch(WARNING);
+
+    const code = await new FakeCall().dial();
+    const keys = await code.relay();
+    for (const k of "#10") keys.key(k);
+    await keys.ended();
+    expect(await code.next({ SessionStatus: "ended" })).toMatch(WARNING);
+  });
+
+  it("asks once when it cannot tell, and does not start or stop anything", async () => {
+    const talk = await (await new FakeCall().dial()).relay();
+    await until(() => talk.said().includes("anything first."));
+    talk.hear("My dad collapsed");
+    await until(() => talk.said().includes("If that is happening right now"));
+    expect(talk.got.some((m) => m.type === "end")).toBe(false);
   });
 });
 
@@ -118,11 +143,20 @@ describe("when things break", () => {
   it("does not greet twice after losing its memory mid-call", async () => {
     const c = await new FakeCall().dial();
     const first = await c.relay();
-    await until(() => first.said().includes("before?"));
+    await until(() => first.said().includes("anything first."));
     first.ws.close();
     await evictDurableObject(env.CALL.getByName(c.sid));
     const again = await c.relay();
     await until(() => again.said().includes("I lost you for a second"));
+  });
+
+  it("asks again to end the session if the socket dropped first", async () => {
+    const c = await new FakeCall().dial();
+    const talk = await c.relay();
+    talk.key("1");
+    await talk.ended();
+    const again = await c.relay("reconnect");
+    await again.ended();
   });
 
   it("ignores broken messages", async () => {
@@ -186,7 +220,34 @@ describe("the screen", () => {
   });
 });
 
+describe("who is calling", () => {
+  it("never shares one memory between withheld numbers", async () => {
+    const one = await (await new FakeCall("anonymous").dial()).relay();
+    await until(() => one.said().includes("anything first."));
+    const c = await new FakeCall("anonymous").dial();
+    const s = await runInDurableObject(env.CALL.getByName(c.sid), (_, ctx) => ctx.storage.kv.get<{ person: string }>("state")!.person);
+    const d = await new FakeCall("anonymous").dial();
+    const t = await runInDurableObject(env.CALL.getByName(d.sid), (_, ctx) => ctx.storage.kv.get<{ person: string }>("state")!.person);
+    expect(s).not.toBe(t);
+  });
+
+  it("limits one caller without using up the line for everyone", async () => {
+    const from = "+15550123456";
+    for (let i = 0; i < 20; i++) expect((await new FakeCall(from).dial()).xml).toContain("<ConversationRelay");
+    expect((await new FakeCall(from).dial()).xml).toContain("very busy");
+    expect((await new FakeCall().dial()).xml).toContain("<ConversationRelay");
+  });
+});
+
 describe("refreshers", () => {
+  it("does not ring costly numbers, or let forgetting reset the limit", async () => {
+    const p = env.PERSON.getByName("limits");
+    expect(await p.schedule("+18765551234", "line.test", 86_400_000)).toMatchObject({ ok: false });
+    for (let i = 0; i < 4; i++) expect(await p.schedule("+15551234567", "line.test", 86_400_000)).toMatchObject({ ok: true });
+    await p.forget();
+    expect(await p.schedule("+15551234567", "line.test", 86_400_000)).toMatchObject({ ok: false });
+  });
+
   it("rings back once, only allowed countries, and only within reason", async () => {
     const calls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {

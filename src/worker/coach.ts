@@ -147,7 +147,10 @@ export async function reply(
       clearTimeout(timer);
     }
     const message = await stream.finalMessage();
-    if (message.stop_reason === "refusal") throw new Error("model declined");
+    if (message.stop_reason === "refusal") {
+      if (heard) history.push({ role: "assistant", content: heard });
+      throw new Error("model declined");
+    }
     history.push({ role: "assistant", content: message.content });
     if (message.stop_reason !== "tool_use") return;
 
@@ -192,12 +195,11 @@ export type Script = { say: string; do?: "start" | "end" };
 /** Keeps the line useful with no model: enough to run a drill and leave. */
 export function scripted(text: string, hasDrilled: boolean): Script {
   const t = text.toLowerCase();
-  if (/\b(bye|goodbye|no|nope|stop|done|finished|hang up)\b/.test(t) && !/\bno problem\b/.test(t))
+  if (/\b(bye|goodbye|hang up|that's all|that's it)\b/.test(t) || (hasDrilled && /^\W*(no|nope|nah)\b|\b(i'm|all) done\b/.test(t)))
     return { say: "Good work today. Call back any time to keep it fresh. Goodbye.", do: "end" };
-  if (/\b(ready|yes|yeah|yep|start|go|okay|ok|sure|again|another)\b/.test(t)) return { say: "", do: "start" };
+  if (/\b(not|don't|wait|hold on|hang on|one (second|sec|moment)|no|nope)\b/.test(t)) return { say: "Take your time. Say ready when you are, or press one." };
+  if (/\b(ready|yes|yeah|yep|start|let's go|go ahead|okay|ok|sure|again|another)\b/.test(t)) return { say: "", do: "start" };
   return {
-    say: hasDrilled
-      ? "Want another go? Say ready, or say goodbye."
-      : "Put me on speaker, kneel over a firm cushion, and say ready. Or press one.",
+    say: hasDrilled ? "Want another go? Say ready, or say goodbye." : "Put me on speaker, kneel over a firm cushion, and say ready. Or press one.",
   };
 }
