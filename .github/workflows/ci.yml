@@ -7,6 +7,8 @@ permissions:
   contents: read
 jobs:
   check:
+    # Actions minutes are only free on public repos, so this waits until then.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
