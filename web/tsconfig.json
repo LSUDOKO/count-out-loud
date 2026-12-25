@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["vite/client", "node"], "resolveJsonModule": true },
-  "include": ["src"]
+  "include": ["src", "../e2e"]
 }
