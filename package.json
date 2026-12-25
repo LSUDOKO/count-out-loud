@@ -5,13 +5,18 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "types": "wrangler types",
-    "typecheck": "wrangler types && tsc --noEmit",
-    "test": "vitest run",
+    "build": "vite build",
+    "dev": "vite build && wrangler dev",
+    "deploy": "vite build && wrangler deploy",
+    "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p web",
+    "test": "vite build && vitest run",
     "eval": "bun eval/rate.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@fontsource-variable/playfair": "^5.3.1",
+    "@phosphor-icons/core": "^2.1.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
