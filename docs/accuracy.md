@@ -20,7 +20,7 @@ Share of trials within 5/min, by true rate:
 | Uneven | 100% | 100% | 100% | 96% | 92% | 82% | 80% |
 | Noisy | 100% | 98% | 98% | 92% | 90% | 78% | 75% |
 
-- **Very fast counting can be read at half speed.** Most large misses are 140 read as 70 or 160 read as 80. That would make the coach say "faster" to someone already too fast.
+- **Very fast counting can be read at half speed.** Most large misses are 140 read as 70 or 160 read as 80. So at 80 or below the coach never says "faster". It plays the beat to follow, which is right either way. The number on screen can still be wrong.
 - **Ordinary talking sometimes gets a number.** Given the same words at random gaps, it stayed silent in 75.6% of trials. The coach therefore only measures after it has asked the caller to count.
 
 ## What was measured

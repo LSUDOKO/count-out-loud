@@ -12,6 +12,11 @@ const CUE_GAP_MS = 5_000;
 const PRAISE_GAP_MS = 14_000;
 /** Off target by more than this twice running: stop telling, start leading. */
 const LEAD_AFTER = 2;
+/**
+ * Very fast counting is sometimes heard at half its speed, 160 as 80. At or
+ * below this, playing the beat is right for both; saying "faster" is not.
+ */
+const LEAD_BELOW = 80;
 const FIRST_HEARING_MS = 12_000;
 /** After hearing counting, this much without it means they stopped. */
 export const STOPPED_MS = 9_000;
@@ -29,7 +34,7 @@ export type Summary = {
   seconds: number;
   /** Median rate, or null when no steady count was ever heard. */
   rate: number | null;
-  /** Share of the round's time spent at 100 to 120, as a whole percent. */
+  /** Share of the time, from the first reading on, spent at 100 to 120, as a whole percent. */
   onTarget: number;
   firstRate: number | null;
   lastRate: number | null;
@@ -48,7 +53,7 @@ const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.lengt
  * correcting someone, so counting readings would flatter a poor start.
  */
 function held(samples: Sample[], endMs: number) {
-  return samples.map((s, i) => ({ rate: s.rate, ms: (samples[i + 1]?.atMs ?? Math.max(endMs, s.atMs)) - (i ? s.atMs : 0) }));
+  return samples.map((s, i) => ({ rate: s.rate, ms: (samples[i + 1]?.atMs ?? Math.max(endMs, s.atMs + 500)) - s.atMs }));
 }
 
 function typical(spans: { rate: number; ms: number }[], total: number) {
@@ -94,7 +99,7 @@ export class Round {
     const n = Math.round(rate);
     if (!inRange(rate)) {
       this.lastPraise = -Infinity;
-      if (++this.misses > LEAD_AFTER) {
+      if (++this.misses > LEAD_AFTER || n <= LEAD_BELOW) {
         this.misses = 0;
         return this.cue(atMs, { kind: "lead", rate: n });
       }

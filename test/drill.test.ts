@@ -32,6 +32,16 @@ describe("a round", () => {
     expect(play((s) => (s < 5 ? null : 84)).kinds.slice(0, 3)).toEqual(["faster", "faster", "lead"]);
   });
 
+  it("measures time on target by the clock, from the first reading", () => {
+    const { round } = play((s) => (s < 20 ? null : s < 23 ? 110 : 130));
+    expect(round.summary().onTarget).toBeLessThan(10);
+  });
+
+  it("never says faster to a very low reading, which may be fast counting misheard", () => {
+    expect(play((s) => (s < 5 ? null : 76)).kinds.slice(0, 2)).toEqual(["lead", "lead"]);
+    expect(play((s) => (s < 5 ? null : 81)).kinds[0]).toBe("faster");
+  });
+
   it("treats 100 and 120 as on target and 99 and 121 as off", () => {
     const first = (r: number) => play((s) => (s < 5 ? null : r)).cues[0]!.kind;
     expect([first(99), first(100), first(120), first(121)]).toEqual(["faster", "good", "good", "slower"]);
