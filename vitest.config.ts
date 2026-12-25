@@ -19,5 +19,7 @@ export default defineConfig({
     include: ["test/**/*.test.ts"],
     testTimeout: 20_000, // The first test in a file also loads the Worker.
     fileParallelism: false,
+    // Loading the SDK file by file stalls the test Worker, so bundle it first.
+    deps: { optimizer: { ssr: { enabled: true, include: ["@anthropic-ai/sdk"] } } },
   },
 });
