@@ -7,7 +7,7 @@ import { decodeMulaw } from "../shared/meter.ts";
 import { Press } from "../shared/press.ts";
 import { type Actions, type Message, type Script, aboutCaller, reply, resultNote, scripted, verdict } from "./coach.ts";
 import type { Memory } from "./person.ts";
-import { ASK_LINE, REAL_LINE, soundsReal } from "./safety.ts";
+import { ASK_LINE, REAL_LINE, confirmsReal, soundsReal } from "./safety.ts";
 
 export type Begin = {
   callSid: string;
@@ -23,17 +23,19 @@ export type Begin = {
 
 /** "real": an emergency. Whatever ends the current session, Twilio then speaks the warning and hangs up. */
 type Phase = "talk" | "press" | "done" | "real";
-type State = Begin & { phase: Phase; startedAt: number; greeted: boolean; askedIfReal: boolean; drops: number; offered: boolean; rounds: Omit<Summary, "samples">[]; pendingResult: Summary | null };
+type State = Begin & { phase: Phase; startedAt: number; greeted: boolean; asking: boolean; askedAt: number; drops: number; offered: boolean; rounds: Omit<Summary, "samples">[]; pendingResult: Summary | null };
 type Drill = { ws: WebSocket; streamSid: string; press: Press };
 
 const MAX_CALL_MS = 10 * 60_000;
 const KEEP_MS = 60 * 60_000;
 const QUIET_MS = 14_000;
+/** Once a caller says it is practice, how long before a symptom makes us ask again. */
+const TRUST_MS = 2 * 60_000;
 /** Rough speaking time, used only until Twilio reports that playback ended. */
 const speechMs = (text: string) => text.length * 65;
 
 const GREETING =
-  "This is Count Out Loud, a practice line for hands-only CPR. If this is ever a real emergency, hang up and call 911, or your local emergency number.";
+  "This is Count Out Loud, a practice line for hands-only CPR. If this is ever a real emergency, hang up and call 911, or your local emergency number. If it becomes real while you practice, press zero.";
 
 /** One phone call. Talks over ConversationRelay, listens over a Media Stream. */
 export class Call extends DurableObject<Env> {
@@ -65,7 +67,7 @@ export class Call extends DurableObject<Env> {
   // Called by the webhooks.
 
   async begin(info: Begin) {
-    this.ctx.storage.kv.put<State>("state", { ...info, phase: "talk", startedAt: Date.now(), greeted: false, askedIfReal: false, drops: 0, offered: false, rounds: [], pendingResult: null });
+    this.ctx.storage.kv.put<State>("state", { ...info, phase: "talk", startedAt: Date.now(), greeted: false, asking: false, askedAt: 0, drops: 0, offered: false, rounds: [], pendingResult: null });
     await this.ctx.storage.setAlarm(Date.now() + MAX_CALL_MS);
     this.show({ type: "phase", phase: "talk" });
   }
@@ -149,7 +151,9 @@ export class Call extends DurableObject<Env> {
       case "dtmf":
         return this.onKey(String(m.digit));
       case "info":
-        if (m.name === "agentSpeaking" && m.value === "off" && Date.now() >= (this.leaving?.notBefore ?? Infinity)) this.leaving!.run();
+        if (m.name !== "agentSpeaking" || m.value !== "off") return;
+        if (!this.leaving) this.busyUntil = 0;
+        else if (Date.now() >= this.leaving.notBefore) this.leaving.run();
         return;
       case "error":
         this.log("relay", m.description);
@@ -187,15 +191,16 @@ export class Call extends DurableObject<Env> {
 
   private async onSpeech(text: string) {
     this.hush();
-    this.busyUntil = 0; // They have heard the coach out, or talked over it.
     this.nudges = 0;
     this.show({ type: "line", who: "caller", text });
+    const { asking, askedAt } = this.state!;
     const real = soundsReal(text);
-    if (real === "yes") return this.emergency();
+    if (real === "yes" || (asking && confirmsReal(text))) return this.emergency();
     if (this.state!.phase !== "talk" || this.leaving) return;
-    if (real === "maybe" && !this.state!.askedIfReal) {
+    if (asking) this.patch({ asking: false });
+    if (real === "maybe" && Date.now() - askedAt > TRUST_MS) {
       this.turn?.abort();
-      this.patch({ askedIfReal: true });
+      this.patch({ asking: true, askedAt: Date.now() });
       this.remember({ role: "user", content: text }, { role: "assistant", content: ASK_LINE });
       return this.say(ASK_LINE);
     }
@@ -205,7 +210,6 @@ export class Call extends DurableObject<Env> {
   private async onKey(digit: string) {
     if (digit === "0") return this.emergency(); // Never a code digit.
     this.hush();
-    this.busyUntil = 0; // A key press stops the coach talking.
     if (this.keys !== null) {
       this.keys += digit;
       if (this.keys.length < 4) return;
@@ -310,6 +314,7 @@ export class Call extends DurableObject<Env> {
 
   /** Leaves the talking half for whatever `phase` needs. */
   private finish(phase: Phase) {
+    if (this.state!.phase === "real") return; // Nothing may replace the warning.
     this.hush();
     if (this.leaving) clearTimeout(this.leaving.timer);
     this.leaving = null;
