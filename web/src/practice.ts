@@ -9,6 +9,7 @@ import { RecordedCaller, WORD } from "./caller.ts";
 import { trace } from "./chart.ts";
 import { Dial } from "./dial.ts";
 import { line, pretty } from "./line.ts";
+import { LossDetector } from "./loss.ts";
 import tapUrl from "./tap.worklet.js?url";
 import { Speaker, loadCues } from "./voice.ts";
 
@@ -101,7 +102,7 @@ function trouble(text: string) {
 
 // On this page: the same coach the phone line uses, fed by the microphone or a recording.
 
-type Source = { read: (hear: (x: Float32Array) => void) => () => void; event?: (e: LiveEvent) => void };
+type Source = { read: (hear: (x: Float32Array) => void, lost: () => void) => () => void; event?: (e: LiveEvent) => void };
 
 async function onPage(open: (ctx: AudioContext) => Promise<Source>) {
   const ctx = new AudioContext(); // Must start inside the click.
@@ -129,7 +130,7 @@ async function onPage(open: (ctx: AudioContext) => Promise<Source>) {
     act.stop = () => press.stop();
     act.real = () => press.real();
     tell({ type: "phase", phase: "press" });
-    const stop = source.read((x) => press.hear(x));
+    const stop = source.read((x) => press.hear(x), () => press.lost());
     shut = () => {
       stop();
       press.close();
@@ -147,10 +148,14 @@ const microphone = async (ctx: AudioContext): Promise<Source> => {
   const media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
   await ctx.audioWorklet.addModule(tapUrl);
   return {
-    read(hear) {
+    read(hear, lost) {
+      const gaps = new LossDetector();
       const input = ctx.createMediaStreamSource(media);
       const tap = new AudioWorkletNode(ctx, "tap", { numberOfOutputs: 0 });
-      tap.port.onmessage = (m) => hear(m.data);
+      tap.port.onmessage = (m) => {
+        if (gaps.push(m.data.length / SAMPLE_RATE, performance.now())) lost();
+        hear(m.data);
+      };
       input.connect(tap);
       return () => {
         tap.port.onmessage = null;

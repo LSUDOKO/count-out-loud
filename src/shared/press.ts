@@ -62,6 +62,11 @@ export class Press {
     if (cue) this.act(cue);
   }
 
+  /** Some audio went missing, so any rhythm heard so far cannot be trusted. */
+  lost() {
+    this.meter.reset();
+  }
+
   /** The caller asked to stop. */
   stop() {
     this.act(this.round.finish(this.now, "stopped"));
