@@ -9,7 +9,7 @@ import { afterAll, beforeAll, test } from "vitest";
 import { SAMPLE_RATE, decodeMulaw } from "../src/shared/meter.ts";
 import { RecordedCaller } from "../web/src/caller.ts";
 
-const PORT = 4801;
+const PORT = Number(process.env.E2E_PORT ?? 4801);
 const site = `http://localhost:${PORT}`;
 let server: PreviewServer;
 let browser: Browser;
